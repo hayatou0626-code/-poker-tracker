@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+
+<html lang="ja">
+
+<head>
+
+<meta charset="UTF-8">
+
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<title>POKER TRACKER</title>
+
+<style>
+
+*{box-sizing:border-box}
+
+body{background:#101820;color:white;font-family:Arial,sans-serif;margin:0;padding:18px}
+
+h1{text-align:center;color:#4ade80;font-size:25px}
+
+section{background:#1e293b;padding:16px;border-radius:14px;margin-bottom:15px}
+
+input,select,button{width:100%;padding:12px;margin:6px 0 12px;border:0;border-radius:8px;font-size:16px}
+
+button{background:#22c55e;color:white;font-weight:bold}
+
+label{font-size:14px}
+
+.negative{color:#ff5252}
+
+.positive{color:#4ade80}
+
+canvas{width:100%;height:180px}
+
+.record{border-bottom:1px solid #475569;padding:12px 0}
+
+</style>
+
+</head>
+
+<body>
+
+<h1>♠ POKER TRACKER</h1>
+
+<section>
+
+<h2>累計収支</h2>
+
+<select id="filter" onchange="show()">
+
+<option value="all">全ゲーム</option>
+
+<option>リングゲーム</option>
+
+<option>トーナメント</option>
+
+</select>
+
+<h1 id="total">¥0</h1>
+
+<p id="stats"></p>
+
+<canvas id="chart" width="600" height="300"></canvas>
+
+</section>
+
+<section>
+
+<h2>プレイ記録</h2>
+
+<label>日付</label>
+
+<input type="date" id="date">
+
+<label>プレイ場所</label>
+
+<input id="place" placeholder="店舗名・カジノ名">
+
+<label>ゲーム種類</label>
+
+<select id="game">
+
+<option>リングゲーム</option>
+
+<option>トーナメント</option>
+
+</select>
+
+<label>プレイ時間（時間）</label>
+
+<input type="number" id="hours" step="0.1" min="0">
+
+<label>管理単位</label>
+
+<select id="unit">
+
+<option value="JPY">円</option>
+
+<option value="USD">ドル</option>
+
+<option value="BB">BB</option>
+
+</select>
+
+<label>1ドルまたは1BBの円換算額（円の場合は1）</label>
+
+<input type="number" id="rate" value="1" min="0" step="any">
+
+<label>バイイン合計</label>
+
+<input type="number" id="buy" min="0" step="any">
+
+<label>回収額・賞金</label>
+
+<input type="number" id="out" min="0" step="any">
+
+<button onclick="save()">記録を保存</button>
+
+</section>
+
+<section>
+
+<h2>プレイ履歴</h2>
+
+<div id="history"></div>
+
+</section>
+
+<script>
+
+const el=id=>document.getElementById(id);
+
+let data=JSON.parse(localStorage.getItem("pokerRecords")||"[]");
+
+el("date").value=new Date().toLocaleDateString("sv-SE");
+
+const yen=n=>Math.round(n).toLocaleString("ja-JP")+"円";
+
+function save(){
+
+let ids=["hours","buy","out"];
+
+if(!el("date").value||!el("place").value.trim()||ids.some(id=>el(id).value===""||!Number.isFinite(+el(id).value)||+el(id).value<0)){
+
+alert("必要な項目を入力してください");return;
+
+}
+
+let unit=el("unit").value;
+
+let rate=unit==="JPY"?1:+el("rate").value;
+
+if(!Number.isFinite(rate)||rate<=0){alert("換算レートを入力してください");return;}
+
+let buy=+el("buy").value;
+
+let out=+el("out").value;
+
+data.push({
+
+id:Date.now(),
+
+date:el("date").value,
+
+place:el("place").value,
+
+game:el("game").value,
+
+hours:+el("hours").value,
+
+unit,rate,buy,out,
+
+profit:(out-buy)*rate
+
+});
+
+localStorage.setItem("pokerRecords",JSON.stringify(data));
+
+el("buy").value="";
+
+el("out").value="";
+
+show();
+
+}
+
+function remove(id){
+
+if(!confirm("この記録を削除しますか？"))return;
+
+data=data.filter(r=>r.id!==id);
+
+localStorage.setItem("pokerRecords",JSON.stringify(data));
+
+show();
+
+}
+
+function show(){
+
+let f=el("filter").value;
+
+let rows=data.filter(r=>f==="all"||r.game===f).sort((a,b)=>a.date.localeCompare(b.date)||a.id-b.id);
+
+let total=rows.reduce((s,r)=>s+r.profit,0);
+
+let hours=rows.reduce((s,r)=>s+r.hours,0);
+
+el("total").textContent=yen(total);
+
+el("total").className=total<0?"negative":"positive";
+
+el("stats").textContent="回数 "+rows.length+"回 / "+hours.toFixed(1)+"時間 / 時給 "+(hours?yen(total/hours):"未算出");
+
+el("history").replaceChildren();
+
+[...rows].reverse().forEach(r=>{
+
+let div=document.createElement("div");
+
+div.className="record";
+
+let info=document.createElement("p");
+
+info.textContent=r.date+" | "+r.place+" | "+r.game+" | "+r.hours+"時間";
+
+let p=document.createElement("strong");
+
+p.className=r.profit<0?"negative":"positive";
+
+p.textContent=(r.out-r.buy).toFixed(2)+" "+r.unit+" / "+yen(r.profit);
+
+let b=document.createElement("button");
+
+b.textContent="削除";
+
+b.style.background="#475569";
+
+b.onclick=()=>remove(r.id);
+
+div.append(info,p,b);
+
+el("history").append(div);
+
+});
+
+let c=el("chart"),ctx=c.getContext("2d");
+
+ctx.clearRect(0,0,c.width,c.height);
+
+let values=[0],sum=0;
+
+rows.forEach(r=>values.push(sum+=r.profit));
+
+let lo=Math.min(0,...values),hi=Math.max(0,...values);
+
+if(hi===lo)hi=lo+1;
+
+let x=i=>20+i*560/Math.max(1,values.length-1);
+
+let y=v=>280-(v-lo)*260/(hi-lo);
+
+ctx.strokeStyle="#64748b";
+
+ctx.beginPath();
+
+ctx.moveTo(20,y(0));ctx.lineTo(580,y(0));ctx.stroke();
+
+for(let i=1;i<values.length;i++){
+
+ctx.strokeStyle=values[i]<0?"#ff5252":"#4ade80";
+
+ctx.lineWidth=4;
+
+ctx.beginPath();
+
+ctx.moveTo(x(i-1),y(values[i-1]));
+
+ctx.lineTo(x(i),y(values[i]));
+
+ctx.stroke();
+
+}
+
+}
+
+show();
+
+</script>
+
+</body>
+
+</html>
