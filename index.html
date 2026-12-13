@@ -1,3 +1,5 @@
+
+
 <!DOCTYPE html>
 
 <html lang="ja">
@@ -6,7 +8,7 @@
 
 <meta charset="UTF-8">
 
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 
 <title>POKER TRACKER</title>
 
@@ -14,15 +16,17 @@
 
 *{box-sizing:border-box}
 
-body{background:#101820;color:white;font-family:Arial,sans-serif;margin:0;padding:18px}
+body{background:#101820;color:white;font-family:Arial,sans-serif;margin:0;padding:16px}
 
 h1{text-align:center;color:#4ade80;font-size:25px}
+
+h2{font-size:19px}
 
 section{background:#1e293b;padding:16px;border-radius:14px;margin-bottom:15px}
 
 input,select,button{width:100%;padding:12px;margin:6px 0 12px;border:0;border-radius:8px;font-size:16px}
 
-button{background:#22c55e;color:white;font-weight:bold}
+button{background:#22c55e;color:white;font-weight:bold;cursor:pointer}
 
 label{font-size:14px}
 
@@ -34,6 +38,22 @@ canvas{width:100%;height:180px}
 
 .record{border-bottom:1px solid #475569;padding:12px 0}
 
+.sub{color:#cbd5e1;font-size:13px}
+
+.gray{background:#475569}
+
+.blue{background:#2563eb}
+
+.red{background:#991b1b}
+
+table{width:100%;border-collapse:collapse;font-size:13px}
+
+td,th{padding:9px 3px;border-bottom:1px solid #475569;text-align:right}
+
+td:first-child,th:first-child{text-align:left}
+
+summary{cursor:pointer;padding:8px 0}
+
 </style>
 
 </head>
@@ -42,9 +62,11 @@ canvas{width:100%;height:180px}
 
 <h1>♠ POKER TRACKER</h1>
 
+<p class="sub" style="text-align:center">Version 1.3</p>
+
 <section>
 
-<h2>累計収支</h2>
+<h2>収支ダッシュボード</h2>
 
 <select id="filter" onchange="show()">
 
@@ -56,7 +78,19 @@ canvas{width:100%;height:180px}
 
 </select>
 
-<h1 id="total">¥0</h1>
+<select id="period" onchange="show()">
+
+<option value="all">全期間</option>
+
+<option value="day">本日</option>
+
+<option value="month">今月</option>
+
+<option value="year">今年</option>
+
+</select>
+
+<h1 id="total">0円</h1>
 
 <p id="stats"></p>
 
@@ -66,7 +100,7 @@ canvas{width:100%;height:180px}
 
 <section>
 
-<h2>プレイ記録</h2>
+<h2 id="formTitle">新規プレイ記録</h2>
 
 <label>日付</label>
 
@@ -92,7 +126,7 @@ canvas{width:100%;height:180px}
 
 <label>管理単位</label>
 
-<select id="unit">
+<select id="unit" onchange="changeUnit()">
 
 <option value="JPY">円</option>
 
@@ -102,7 +136,7 @@ canvas{width:100%;height:180px}
 
 </select>
 
-<label>1ドルまたは1BBの円換算額（円の場合は1）</label>
+<label>1ドル・1BBの円換算額</label>
 
 <input type="number" id="rate" value="1" min="0" step="any">
 
@@ -114,7 +148,31 @@ canvas{width:100%;height:180px}
 
 <input type="number" id="out" min="0" step="any">
 
-<button onclick="save()">記録を保存</button>
+<button id="saveButton" onclick="save()">新規記録を保存</button>
+
+<button class="gray" id="cancelButton" onclick="resetForm()" hidden>修正をキャンセル</button>
+
+</section>
+
+<section>
+
+<h2>収支集計</h2>
+
+<select id="group" onchange="show()">
+
+<option value="day">日別集計</option>
+
+<option value="month">月別集計</option>
+
+<option value="year">年間集計</option>
+
+<option value="place">店舗別集計</option>
+
+<option value="game">ゲーム別集計</option>
+
+</select>
+
+<div id="report"></div>
 
 </section>
 
@@ -122,7 +180,21 @@ canvas{width:100%;height:180px}
 
 <h2>プレイ履歴</h2>
 
+<p class="sub">記録をタップすると詳細を表示します。</p>
+
 <div id="history"></div>
+
+</section>
+
+<section>
+
+<h2>データ管理</h2>
+
+<button class="blue" onclick="backup()">バックアップ保存</button>
+
+<label>バックアップから復元</label>
+
+<input type="file" accept=".json" onchange="restore(event)">
 
 </section>
 
@@ -130,19 +202,85 @@ canvas{width:100%;height:180px}
 
 const el=id=>document.getElementById(id);
 
-let data=JSON.parse(localStorage.getItem("pokerRecords")||"[]");
+const key="pokerRecords";
 
-el("date").value=new Date().toLocaleDateString("sv-SE");
+let data=JSON.parse(localStorage.getItem(key)||"[]");
+
+let editing=null;
+
+const today=()=>new Date().toLocaleDateString("sv-SE");
 
 const yen=n=>Math.round(n).toLocaleString("ja-JP")+"円";
+
+const color=n=>n<0?"negative":"positive";
+
+if(localStorage.getItem(key)!==null &&
+
+localStorage.getItem("pokerRecords_backup_v13")===null){
+
+localStorage.setItem("pokerRecords_backup_v13",JSON.stringify(data));
+
+}
+
+function persist(next){
+
+try{
+
+localStorage.setItem(key,JSON.stringify(next));
+
+data=next;
+
+return true;
+
+}catch(e){
+
+alert("保存できませんでした");
+
+return false;
+
+}
+
+}
+
+function changeUnit(){
+
+if(el("unit").value==="JPY")el("rate").value=1;
+
+}
+
+function resetForm(){
+
+editing=null;
+
+el("formTitle").textContent="新規プレイ記録";
+
+el("saveButton").textContent="新規記録を保存";
+
+el("cancelButton").hidden=true;
+
+el("date").value=today();
+
+el("buy").value="";
+
+el("out").value="";
+
+el("hours").value="";
+
+}
 
 function save(){
 
 let ids=["hours","buy","out"];
 
-if(!el("date").value||!el("place").value.trim()||ids.some(id=>el(id).value===""||!Number.isFinite(+el(id).value)||+el(id).value<0)){
+if(!el("date").value||!el("place").value.trim()||
 
-alert("必要な項目を入力してください");return;
+ids.some(id=>el(id).value===""||
+
+!Number.isFinite(+el(id).value)||+el(id).value<0)){
+
+alert("必要な項目を入力してください");
+
+return;
 
 }
 
@@ -150,19 +288,25 @@ let unit=el("unit").value;
 
 let rate=unit==="JPY"?1:+el("rate").value;
 
-if(!Number.isFinite(rate)||rate<=0){alert("換算レートを入力してください");return;}
+if(!Number.isFinite(rate)||rate<=0){
+
+alert("換算レートを入力してください");
+
+return;
+
+}
 
 let buy=+el("buy").value;
 
 let out=+el("out").value;
 
-data.push({
+let record={
 
-id:Date.now(),
+id:editing===null?Date.now():editing,
 
 date:el("date").value,
 
-place:el("place").value,
+place:el("place").value.trim(),
 
 game:el("game").value,
 
@@ -172,15 +316,45 @@ unit,rate,buy,out,
 
 profit:(out-buy)*rate
 
-});
+};
 
-localStorage.setItem("pokerRecords",JSON.stringify(data));
+let next=editing===null?
 
-el("buy").value="";
+[...data,record]:
 
-el("out").value="";
+data.map(r=>r.id===editing?record:r);
+
+if(persist(next)){
+
+resetForm();
 
 show();
+
+alert("保存しました");
+
+}
+
+}
+
+function edit(id){
+
+let r=data.find(r=>r.id===id);
+
+if(!r)return;
+
+editing=id;
+
+["date","place","game","hours","unit","rate","buy","out"]
+
+.forEach(k=>el(k).value=r[k]);
+
+el("formTitle").textContent="プレイ記録の修正";
+
+el("saveButton").textContent="修正内容を保存";
+
+el("cancelButton").hidden=false;
+
+el("formTitle").scrollIntoView({behavior:"smooth"});
 
 }
 
@@ -188,61 +362,203 @@ function remove(id){
 
 if(!confirm("この記録を削除しますか？"))return;
 
-data=data.filter(r=>r.id!==id);
+if(persist(data.filter(r=>r.id!==id))){
 
-localStorage.setItem("pokerRecords",JSON.stringify(data));
+if(editing===id)resetForm();
 
 show();
 
 }
 
-function show(){
+}
+
+function filtered(){
 
 let f=el("filter").value;
 
-let rows=data.filter(r=>f==="all"||r.game===f).sort((a,b)=>a.date.localeCompare(b.date)||a.id-b.id);
+let p=el("period").value;
+
+let t=today();
+
+return data.filter(r=>{
+
+if(f!=="all"&&r.game!==f)return false;
+
+if(p==="day")return r.date===t;
+
+if(p==="month")return r.date.slice(0,7)===t.slice(0,7);
+
+if(p==="year")return r.date.slice(0,4)===t.slice(0,4);
+
+return true;
+
+}).sort((a,b)=>a.date.localeCompare(b.date)||a.id-b.id);
+
+}
+
+function show(){
+
+let rows=filtered();
 
 let total=rows.reduce((s,r)=>s+r.profit,0);
 
 let hours=rows.reduce((s,r)=>s+r.hours,0);
 
+let wins=rows.filter(r=>r.profit>0).length;
+
 el("total").textContent=yen(total);
 
-el("total").className=total<0?"negative":"positive";
+el("total").className=color(total);
 
-el("stats").textContent="回数 "+rows.length+"回 / "+hours.toFixed(1)+"時間 / 時給 "+(hours?yen(total/hours):"未算出");
+el("stats").textContent=
+
+"プレイ "+rows.length+"回 / "+
+
+hours.toFixed(1)+"時間 / 時給 "+
+
+(hours?yen(total/hours):"未算出")+
+
+" / 勝率 "+(rows.length?(wins/rows.length*100).toFixed(1):0)+"%";
 
 el("history").replaceChildren();
 
 [...rows].reverse().forEach(r=>{
 
-let div=document.createElement("div");
+let d=document.createElement("details");
 
-div.className="record";
+d.className="record";
 
-let info=document.createElement("p");
+let s=document.createElement("summary");
 
-info.textContent=r.date+" | "+r.place+" | "+r.game+" | "+r.hours+"時間";
+s.textContent=r.date+" "+r.place+" / "+yen(r.profit);
 
-let p=document.createElement("strong");
+s.className=color(r.profit);
 
-p.className=r.profit<0?"negative":"positive";
+d.append(s);
 
-p.textContent=(r.out-r.buy).toFixed(2)+" "+r.unit+" / "+yen(r.profit);
+let lines=[
+
+"ゲーム："+r.game,
+
+"プレイ時間："+r.hours+"時間",
+
+"バイイン："+r.buy+" "+r.unit,
+
+"回収額："+r.out+" "+r.unit,
+
+"換算レート："+r.rate+"円",
+
+"収支："+(r.out-r.buy).toFixed(2)+" "+r.unit,
+
+"円換算収支："+yen(r.profit),
+
+"時給："+(r.hours?yen(r.profit/r.hours):"未算出")
+
+];
+
+lines.forEach(t=>{
+
+let p=document.createElement("p");
+
+p.textContent=t;
+
+d.append(p);
+
+});
 
 let b=document.createElement("button");
 
-b.textContent="削除";
+b.textContent="この記録を修正";
 
-b.style.background="#475569";
+b.className="blue";
 
-b.onclick=()=>remove(r.id);
+b.onclick=()=>edit(r.id);
 
-div.append(info,p,b);
+let x=document.createElement("button");
 
-el("history").append(div);
+x.textContent="削除";
+
+x.className="red";
+
+x.onclick=()=>remove(r.id);
+
+d.append(b,x);
+
+el("history").append(d);
 
 });
+
+report(rows);
+
+chart(rows);
+
+}
+
+function report(rows){
+
+let g=el("group").value;
+
+let groups=new Map();
+
+rows.forEach(r=>{
+
+let k=g==="day"?r.date:
+
+g==="month"?r.date.slice(0,7):
+
+g==="year"?r.date.slice(0,4):r[g];
+
+if(!groups.has(k))groups.set(k,{n:0,h:0,p:0});
+
+let a=groups.get(k);
+
+a.n++;
+
+a.h+=r.hours;
+
+a.p+=r.profit;
+
+});
+
+let table=document.createElement("table");
+
+let head=table.insertRow();
+
+["区分","回数","時間","収支","時給"].forEach(t=>{
+
+let th=document.createElement("th");
+
+th.textContent=t;
+
+head.append(th);
+
+});
+
+[...groups.entries()].sort((a,b)=>b[0].localeCompare(a[0]))
+
+.forEach(([k,a])=>{
+
+let tr=table.insertRow();
+
+[k,a.n,a.h.toFixed(1),yen(a.p),a.h?yen(a.p/a.h):"-"]
+
+.forEach((v,i)=>{
+
+let td=tr.insertCell();
+
+td.textContent=v;
+
+if(i>=3)td.className=color(a.p);
+
+});
+
+});
+
+el("report").replaceChildren(table);
+
+}
+
+function chart(rows){
 
 let c=el("chart"),ctx=c.getContext("2d");
 
@@ -252,7 +568,9 @@ let values=[0],sum=0;
 
 rows.forEach(r=>values.push(sum+=r.profit));
 
-let lo=Math.min(0,...values),hi=Math.max(0,...values);
+let lo=Math.min(0,...values);
+
+let hi=Math.max(0,...values);
 
 if(hi===lo)hi=lo+1;
 
@@ -262,9 +580,15 @@ let y=v=>280-(v-lo)*260/(hi-lo);
 
 ctx.strokeStyle="#64748b";
 
+ctx.lineWidth=1;
+
 ctx.beginPath();
 
-ctx.moveTo(20,y(0));ctx.lineTo(580,y(0));ctx.stroke();
+ctx.moveTo(20,y(0));
+
+ctx.lineTo(580,y(0));
+
+ctx.stroke();
 
 for(let i=1;i<values.length;i++){
 
@@ -283,6 +607,82 @@ ctx.stroke();
 }
 
 }
+
+function backup(){
+
+let blob=new Blob([JSON.stringify(data,null,2)],
+
+{type:"application/json"});
+
+let url=URL.createObjectURL(blob);
+
+let a=document.createElement("a");
+
+a.href=url;
+
+a.download="poker-backup-"+today()+".json";
+
+a.click();
+
+setTimeout(()=>URL.revokeObjectURL(url),1000);
+
+}
+
+async function restore(event){
+
+let file=event.target.files[0];
+
+if(!file)return;
+
+try{
+
+let rows=JSON.parse(await file.text());
+
+if(!Array.isArray(rows)||!rows.every(r=>
+
+r&&typeof r.date==="string"&&
+
+typeof r.place==="string"&&
+
+["リングゲーム","トーナメント"].includes(r.game)&&
+
+["JPY","USD","BB"].includes(r.unit)&&
+
+Number.isFinite(r.id)&&
+
+Number.isFinite(r.hours)&&r.hours>=0&&
+
+Number.isFinite(r.buy)&&r.buy>=0&&
+
+Number.isFinite(r.out)&&r.out>=0&&
+
+Number.isFinite(r.rate)&&r.rate>0
+
+))throw Error();
+
+let merged=new Map(data.map(r=>[r.id,r]));
+
+rows.forEach(r=>{
+
+if(!merged.has(r.id))
+
+merged.set(r.id,{...r,profit:(r.out-r.buy)*r.rate});
+
+});
+
+if(confirm("既存データを残してバックアップを追加しますか？")){
+
+if(persist([...merged.values()]))show();
+
+}
+
+}catch(e){alert("バックアップを読み込めません");}
+
+event.target.value="";
+
+}
+
+resetForm();
 
 show();
 
